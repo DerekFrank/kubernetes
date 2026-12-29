@@ -89,16 +89,16 @@ func (fp *tokenFilter) Name() string {
 }
 
 func (fp *tokenFilter) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod,
-	nodeInfo fwk.NodeInfo) *fwk.Status {
+	nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	if fp.Tokens > 0 {
 		fp.Tokens--
-		return nil
+		return nodeInfo, nil
 	}
 	status := fwk.Unschedulable
 	if fp.Unresolvable {
 		status = fwk.UnschedulableAndUnresolvable
 	}
-	return fwk.NewStatus(status, fmt.Sprintf("can't fit %v", pod.Name))
+	return nodeInfo, fwk.NewStatus(status, fmt.Sprintf("can't fit %v", pod.Name))
 }
 
 func (fp *tokenFilter) PreFilter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodes []fwk.NodeInfo) (*fwk.PreFilterResult, *fwk.Status) {
@@ -1570,15 +1570,15 @@ func (rp *reservingPlugin) PreFilter(ctx context.Context, state fwk.CycleState, 
 	return nil, nil
 }
 
-func (rp *reservingPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (rp *reservingPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	s, err := state.Read(reservingPluginStateKey)
 	if err != nil {
-		return fwk.AsStatus(err)
+		return nodeInfo, fwk.AsStatus(err)
 	}
 	if s.(reservingPluginState).reserved {
-		return fwk.NewStatus(fwk.Unschedulable, "resources are reserved")
+		return nodeInfo, fwk.NewStatus(fwk.Unschedulable, "resources are reserved")
 	}
-	return nil
+	return nodeInfo, nil
 }
 
 func (rp *reservingPlugin) Reserve(ctx context.Context, state fwk.CycleState, p *v1.Pod, nodeName string) *fwk.Status {

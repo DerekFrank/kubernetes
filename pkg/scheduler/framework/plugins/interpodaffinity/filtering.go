@@ -409,7 +409,11 @@ func satisfyPodAffinity(state *preFilterState, nodeInfo fwk.NodeInfo) bool {
 
 // Filter invoked at the filter extension point.
 // It checks if a pod can be scheduled on the specified node with pod affinity/anti-affinity configuration.
-func (pl *InterPodAffinity) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *InterPodAffinity) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, pl.filter(ctx, cycleState, pod, nodeInfo)
+}
+
+func (pl *InterPodAffinity) filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
 
 	state, err := getPreFilterState(cycleState)
 	if err != nil {

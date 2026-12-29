@@ -422,7 +422,7 @@ func (fp *FilterPlugin) Name() string {
 
 // Filter is a test function that returns an error or nil, depending on the
 // value of "failFilter".
-func (fp *FilterPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (fp *FilterPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	fp.mutex.Lock()
 	defer fp.mutex.Unlock()
 
@@ -432,13 +432,13 @@ func (fp *FilterPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v
 	}
 
 	if fp.failFilter {
-		return fwk.NewStatus(fwk.Error, fmt.Sprintf("injecting failure for pod %v", pod.Name))
+		return nodeInfo, fwk.NewStatus(fwk.Error, fmt.Sprintf("injecting failure for pod %v", pod.Name))
 	}
 	if fp.rejectFilter {
-		return fwk.NewStatus(fwk.Unschedulable, fmt.Sprintf("reject pod %v", pod.Name))
+		return nodeInfo, fwk.NewStatus(fwk.Unschedulable, fmt.Sprintf("reject pod %v", pod.Name))
 	}
 
-	return nil
+	return nodeInfo, nil
 }
 
 func (fp *FilterPlugin) EventsToRegister(_ context.Context) ([]fwk.ClusterEventWithHint, error) {

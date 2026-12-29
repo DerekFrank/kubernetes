@@ -112,7 +112,7 @@ func TestGCEDiskConflicts(t *testing.T) {
 			}
 			// If PreFilter fails, then Filter will not run.
 			if test.preFilterWantStatus.IsSuccess() {
-				gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
+				_, gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
 				if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 					t.Errorf("Unexpected Filter status (-want, +got): %s", diff)
 				}
@@ -187,7 +187,7 @@ func TestAWSDiskConflicts(t *testing.T) {
 			}
 			// If PreFilter fails, then Filter will not run.
 			if test.preFilterWantStatus.IsSuccess() {
-				gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
+				_, gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
 				if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 					t.Errorf("Unexpected Filter status (-want, +got): %s", diff)
 				}
@@ -268,7 +268,7 @@ func TestRBDDiskConflicts(t *testing.T) {
 			}
 			// If PreFilter fails, then Filter will not run.
 			if test.preFilterWantStatus.IsSuccess() {
-				gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
+				_, gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
 				if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 					t.Errorf("Unexpected Filter status (-want, +got): %s", diff)
 				}
@@ -349,7 +349,7 @@ func TestISCSIDiskConflicts(t *testing.T) {
 			}
 			// If PreFilter fails, then Filter will not run.
 			if test.preFilterWantStatus.IsSuccess() {
-				gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
+				_, gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
 				if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 					t.Errorf("Unexpected Filter status (-want, +got): %s", diff)
 				}
@@ -477,7 +477,7 @@ func TestAccessModeConflicts(t *testing.T) {
 			}
 			// If PreFilter fails, then Filter will not run.
 			if test.preFilterWantStatus.IsSuccess() {
-				gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
+				_, gotStatus := p.(fwk.FilterPlugin).Filter(ctx, cycleState, test.pod, test.nodeInfo)
 				if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 					t.Errorf("Unexpected Filter status (-want, +got): %s", diff)
 				}

@@ -523,9 +523,14 @@ func (f *frameworkImpl) setInstrumentedPlugins() {
 		}
 	}
 	for i, pl := range f.filterPlugins {
-		f.filterPlugins[i] = &instrumentedFilterPlugin{
+		instrumented := &instrumentedFilterPlugin{
 			FilterPlugin: f.filterPlugins[i],
 			metric:       metrics.PluginEvaluationTotal.WithLabelValues(pl.Name(), metrics.Filter, f.profileName),
+		}
+		if _, ok := pl.(fwk.NodeClaimFilterPlugin); ok {
+			f.filterPlugins[i] = &instrumentedNodeClaimFilterPlugin{instrumentedFilterPlugin: instrumented}
+		} else {
+			f.filterPlugins[i] = instrumented
 		}
 	}
 
@@ -1095,7 +1100,7 @@ func (f *frameworkImpl) RunFilterPlugins(
 	state fwk.CycleState,
 	pod *v1.Pod,
 	nodeInfo fwk.NodeInfo,
-) *fwk.Status {
+) (fwk.NodeInfo, *fwk.Status) {
 	logger := klog.FromContext(ctx)
 	verboseLogs := logger.V(4).Enabled()
 	if verboseLogs {
@@ -1106,33 +1111,40 @@ func (f *frameworkImpl) RunFilterPlugins(
 		if state.GetSkipFilterPlugins().Has(pl.Name()) {
 			continue
 		}
+		if nodeInfo != nil && nodeInfo.Node() == nil {
+			if _, supported := pl.(fwk.NodeClaimFilterPlugin); !supported {
+				continue
+			}
+		}
 		ctx := ctx
 		if verboseLogs {
 			logger := klog.LoggerWithName(logger, pl.Name())
 			ctx = klog.NewContext(ctx, logger)
 		}
-		if status := f.runFilterPlugin(ctx, pl, state, pod, nodeInfo); !status.IsSuccess() {
+		var status *fwk.Status
+		nodeInfo, status = f.runFilterPlugin(ctx, pl, state, pod, nodeInfo)
+		if !status.IsSuccess() {
 			if !status.IsRejected() {
 				// Filter plugins are not supposed to return any status other than
 				// Success or Unschedulable.
 				status = fwk.AsStatus(fmt.Errorf("running %q filter plugin: %w", pl.Name(), status.AsError()))
 			}
 			status.SetPlugin(pl.Name())
-			return status
+			return nil, status
 		}
 	}
 
-	return nil
+	return nodeInfo, nil
 }
 
-func (f *frameworkImpl) runFilterPlugin(ctx context.Context, pl fwk.FilterPlugin, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (f *frameworkImpl) runFilterPlugin(ctx context.Context, pl fwk.FilterPlugin, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	if !state.ShouldRecordPluginMetrics() {
 		return pl.Filter(ctx, state, pod, nodeInfo)
 	}
 	startTime := time.Now()
-	status := pl.Filter(ctx, state, pod, nodeInfo)
+	filtered, status := pl.Filter(ctx, state, pod, nodeInfo)
 	f.metricsRecorder.ObservePluginDurationAsync(metrics.Filter, pl.Name(), status.Code().String(), metrics.SinceInSeconds(startTime))
-	return status
+	return filtered, status
 }
 
 // RunPostFilterPlugins runs the set of configured PostFilter plugins until the first
@@ -1206,8 +1218,9 @@ func (f *frameworkImpl) runPostFilterPlugin(ctx context.Context, pl fwk.PostFilt
 // and add the nominated pods. Removal of the victims is done by
 // SelectVictimsOnNode(). Preempt removes victims from PreFilter state and
 // NodeInfo before calling this function.
-func (f *frameworkImpl) RunFilterPluginsWithNominatedPods(ctx context.Context, state fwk.CycleState, pod *v1.Pod, info fwk.NodeInfo) *fwk.Status {
+func (f *frameworkImpl) RunFilterPluginsWithNominatedPods(ctx context.Context, state fwk.CycleState, pod *v1.Pod, info fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	var status *fwk.Status
+	filtered := info
 
 	podsAdded := false
 	// We run filters twice in some cases. If the node has greater or equal priority
@@ -1238,19 +1251,19 @@ func (f *frameworkImpl) RunFilterPluginsWithNominatedPods(ctx context.Context, s
 			var err error
 			podsAdded, stateToUse, nodeInfoToUse, err = addGENominatedPods(ctx, f, pod, state, info)
 			if err != nil {
-				return fwk.AsStatus(err)
+				return nil, fwk.AsStatus(err)
 			}
 		} else if !podsAdded || !status.IsSuccess() {
 			break
 		}
 
-		status = f.RunFilterPlugins(ctx, stateToUse, pod, nodeInfoToUse)
+		filtered, status = f.RunFilterPlugins(ctx, stateToUse, pod, nodeInfoToUse)
 		if !status.IsSuccess() && !status.IsRejected() {
-			return status
+			return nil, status
 		}
 	}
 
-	return status
+	return filtered, status
 }
 
 // addGENominatedPods adds pods with equal or greater priority which are nominated

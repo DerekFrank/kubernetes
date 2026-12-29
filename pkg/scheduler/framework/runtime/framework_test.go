@@ -232,8 +232,97 @@ func (pl *TestPlugin) PreFilterExtensions() fwk.PreFilterExtensions {
 	return pl
 }
 
-func (pl *TestPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
-	return fwk.NewStatus(fwk.Code(pl.inj.FilterStatus), injectFilterReason)
+func (pl *TestPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, fwk.NewStatus(fwk.Code(pl.inj.FilterStatus), injectFilterReason)
+}
+
+type nodeClaimNarrowingPlugin struct {
+	name string
+}
+
+func (p *nodeClaimNarrowingPlugin) Name() string      { return p.name }
+func (*nodeClaimNarrowingPlugin) SupportsNodeClaims() {}
+func (p *nodeClaimNarrowingPlugin) Filter(_ context.Context, _ fwk.CycleState, _ *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	terms := nodeInfo.Terms()
+	if len(terms) > 1 {
+		terms = terms[1:]
+	}
+	return nodeInfo.WithTerms(terms), nil
+}
+
+type unsupportedNodeClaimPlugin struct {
+	called bool
+}
+
+func (*unsupportedNodeClaimPlugin) Name() string { return "unsupported" }
+func (p *unsupportedNodeClaimPlugin) Filter(_ context.Context, _ fwk.CycleState, _ *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	p.called = true
+	return nil, fwk.NewStatus(fwk.Unschedulable, "must not run for NodeClaims")
+}
+
+type passthroughFilterPlugin string
+
+func (p passthroughFilterPlugin) Name() string { return string(p) }
+func (p passthroughFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, _ *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, nil
+}
+
+func TestRunFilterPluginsThreadsNodeClaimNarrowing(t *testing.T) {
+	unsupported := &unsupportedNodeClaimPlugin{}
+	f := &frameworkImpl{filterPlugins: []fwk.FilterPlugin{
+		&nodeClaimNarrowingPlugin{name: "first"},
+		unsupported,
+		&nodeClaimNarrowingPlugin{name: "second"},
+	}}
+	claim := framework.NewNodeClaimInfo([]fwk.Term{{}, {}, {}})
+
+	got, status := f.RunFilterPlugins(t.Context(), framework.NewCycleState(), &v1.Pod{}, claim)
+	if !status.IsSuccess() {
+		t.Fatalf("RunFilterPlugins returned %v", status)
+	}
+	if len(got.Terms()) != 1 {
+		t.Fatalf("got %d terms, want 1 after both narrowing plugins", len(got.Terms()))
+	}
+	if unsupported.called {
+		t.Fatal("framework invoked a filter that does not declare NodeClaim support")
+	}
+}
+
+func BenchmarkRunFilterPluginsNodeClaim(b *testing.B) {
+	f := &frameworkImpl{filterPlugins: []fwk.FilterPlugin{
+		&nodeClaimNarrowingPlugin{name: "first"},
+		&nodeClaimNarrowingPlugin{name: "second"},
+	}}
+	claim := framework.NewNodeClaimInfo([]fwk.Term{{}, {}, {}})
+	state := framework.NewCycleState()
+	pod := &v1.Pod{}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, status := f.RunFilterPlugins(b.Context(), state, pod, claim); !status.IsSuccess() {
+			b.Fatal(status)
+		}
+	}
+}
+
+func BenchmarkRunFilterPluginsExistingNode(b *testing.B) {
+	f := &frameworkImpl{filterPlugins: []fwk.FilterPlugin{
+		passthroughFilterPlugin("first"),
+		passthroughFilterPlugin("second"),
+		passthroughFilterPlugin("third"),
+		passthroughFilterPlugin("fourth"),
+	}}
+	nodeInfo := framework.NewNodeInfo()
+	nodeInfo.SetNode(&v1.Node{})
+	state := framework.NewCycleState()
+	pod := &v1.Pod{}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, status := f.RunFilterPlugins(b.Context(), state, pod, nodeInfo); !status.IsSuccess() {
+			b.Fatal(status)
+		}
+	}
 }
 
 func (pl *TestPlugin) PostFilter(_ context.Context, _ fwk.CycleState, _ *v1.Pod, _ fwk.NodeToStatusReader) (*fwk.PostFilterResult, *fwk.Status) {
@@ -2393,7 +2482,7 @@ func TestFilterPlugins(t *testing.T) {
 			}()
 			state := framework.NewCycleState()
 			state.SetSkipFilterPlugins(tt.skippedPlugins)
-			gotStatus := f.RunFilterPlugins(ctx, state, pod, nil)
+			_, gotStatus := f.RunFilterPlugins(ctx, state, pod, nil)
 			if diff := cmp.Diff(tt.wantStatus, gotStatus, statusCmpOpts...); diff != "" {
 				t.Errorf("Unexpected status: (-want,+got):\n%s", diff)
 			}
@@ -2706,7 +2795,7 @@ func TestFilterPluginsWithNominatedPods(t *testing.T) {
 				_ = f.Close()
 			}()
 			tt.nodeInfo.SetNode(tt.node)
-			gotStatus := f.RunFilterPluginsWithNominatedPods(ctx, state, tt.pod, tt.nodeInfo)
+			_, gotStatus := f.RunFilterPluginsWithNominatedPods(ctx, state, tt.pod, tt.nodeInfo)
 			if diff := cmp.Diff(tt.wantStatus, gotStatus, statusCmpOpts...); diff != "" {
 				t.Errorf("Unexpected status: (-want,+got):\n%s", diff)
 			}
@@ -4635,7 +4724,7 @@ func TestPluginEvaluationTotalMetric(t *testing.T) {
 	if _, st, _ := f1.RunPreFilterPlugins(ctx, state1, pod); st != nil && !st.IsSuccess() {
 		t.Fatalf("RunPreFilterPlugins returned unexpected status: %v", st)
 	}
-	if st := f1.RunFilterPlugins(ctx, state1, pod, nil); st != nil && !st.IsSuccess() {
+	if _, st := f1.RunFilterPlugins(ctx, state1, pod, nil); st != nil && !st.IsSuccess() {
 		t.Fatalf("RunFilterPlugins returned unexpected status: %v", st)
 	}
 	if st := f1.RunPreScorePlugins(ctx, state1, pod, nil); st != nil && !st.IsSuccess() {
@@ -4660,7 +4749,7 @@ func TestPluginEvaluationTotalMetric(t *testing.T) {
 	defer func() { _ = f2.Close() }()
 
 	state2 := framework.NewCycleState()
-	if st := f2.RunFilterPlugins(ctx, state2, pod, nil); st != nil && !st.IsSuccess() {
+	if _, st := f2.RunFilterPlugins(ctx, state2, pod, nil); st != nil && !st.IsSuccess() {
 		t.Fatalf("RunFilterPlugins returned unexpected status: %v", st)
 	}
 

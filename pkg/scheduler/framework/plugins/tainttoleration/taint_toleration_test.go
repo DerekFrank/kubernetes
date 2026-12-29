@@ -43,6 +43,25 @@ func nodeWithTaints(nodeName string, taints []v1.Taint) *v1.Node {
 	}
 }
 
+func TestFilterNodeClaimNarrowsTaintTerms(t *testing.T) {
+	plugin := &TaintToleration{}
+	claim := framework.NewNodeClaimInfo([]fwk.Term{
+		{Taints: []v1.Taint{{Key: "dedicated", Value: "gpu", Effect: v1.TaintEffectNoSchedule}}},
+		{},
+	})
+
+	got, status := plugin.Filter(t.Context(), framework.NewCycleState(), &v1.Pod{}, claim)
+	if !status.IsSuccess() {
+		t.Fatalf("Filter returned %v", status)
+	}
+	if len(got.Terms()) != 1 || len(got.Terms()[0].Taints) != 0 {
+		t.Fatalf("got terms %#v, want only the untainted term", got.Terms())
+	}
+	if len(claim.Terms()) != 2 {
+		t.Fatalf("Filter mutated the input NodeClaim: got %d terms, want 2", len(claim.Terms()))
+	}
+}
+
 func podWithTolerations(podName string, tolerations []v1.Toleration) *v1.Pod {
 	return &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -438,7 +457,7 @@ func TestTaintTolerationFilter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("creating plugin: %v", err)
 			}
-			gotStatus := p.(fwk.FilterPlugin).Filter(ctx, nil, test.pod, nodeInfo)
+			_, gotStatus := p.(fwk.FilterPlugin).Filter(ctx, nil, test.pod, nodeInfo)
 			if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 				t.Errorf("Unexpected status (-want,+got):\n%s", diff)
 			}
@@ -524,7 +543,7 @@ func TestTaintTolerationFilterWithFeatureGate(t *testing.T) {
 			if err != nil {
 				t.Fatalf("creating plugin: %v", err)
 			}
-			gotStatus := p.(fwk.FilterPlugin).Filter(ctx, nil, test.pod, nodeInfo)
+			_, gotStatus := p.(fwk.FilterPlugin).Filter(ctx, nil, test.pod, nodeInfo)
 			if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 				t.Errorf("Unexpected status (-want,+got):\n%s", diff)
 			}

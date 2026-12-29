@@ -561,7 +561,14 @@ type FilterPlugin interface {
 	// context gets canceled when a sufficient number of suitable
 	// nodes have been found and searching for more isn't necessary
 	// anymore.
-	Filter(ctx context.Context, state CycleState, pod *v1.Pod, nodeInfo NodeInfo) *Status
+	Filter(ctx context.Context, state CycleState, pod *v1.Pod, nodeInfo NodeInfo) (NodeInfo, *Status)
+}
+
+// NodeClaimFilterPlugin marks a Filter plugin that can evaluate and narrow a
+// NodeClaim. SupportsNodeClaims is a marker and is never called.
+type NodeClaimFilterPlugin interface {
+	FilterPlugin
+	SupportsNodeClaims()
 }
 
 // PostFilterPlugin is an interface for "PostFilter" plugins. These plugins are called
@@ -865,7 +872,7 @@ type Handle interface {
 	SharedCSIManager() CSIManager
 
 	// RunFilterPluginsWithNominatedPods runs the set of configured filter plugins for nominated pod on the given node.
-	RunFilterPluginsWithNominatedPods(ctx context.Context, state CycleState, pod *v1.Pod, info NodeInfo) *Status
+	RunFilterPluginsWithNominatedPods(ctx context.Context, state CycleState, pod *v1.Pod, info NodeInfo) (NodeInfo, *Status)
 
 	// Extenders returns registered scheduler extenders.
 	Extenders() []Extender
@@ -940,7 +947,7 @@ type PluginsRunner interface {
 	// preemption, we may pass a copy of the original nodeInfo object that has some pods
 	// removed from it to evaluate the possibility of preempting them to
 	// schedule the target pod.
-	RunFilterPlugins(context.Context, CycleState, *v1.Pod, NodeInfo) *Status
+	RunFilterPlugins(context.Context, CycleState, *v1.Pod, NodeInfo) (NodeInfo, *Status)
 	// RunPreFilterExtensionAddPod calls the AddPod interface for the set of configured
 	// PreFilter plugins. It returns directly if any of the plugins return any
 	// status other than Success.

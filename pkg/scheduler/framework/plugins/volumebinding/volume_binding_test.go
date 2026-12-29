@@ -1103,7 +1103,7 @@ func TestVolumeBinding(t *testing.T) {
 
 			t.Logf("Verify: call Filter and check status")
 			for i, nodeInfo := range nodeInfos {
-				gotStatus := p.Filter(ctx, state, item.pod, nodeInfo)
+				_, gotStatus := p.Filter(ctx, state, item.pod, nodeInfo)
 				assert.Equal(t, item.wantFilterStatus[i], gotStatus)
 			}
 

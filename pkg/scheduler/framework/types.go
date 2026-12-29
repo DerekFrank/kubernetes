@@ -31,6 +31,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/klog/v2"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -171,6 +172,9 @@ func UnrollPodEvent(event fwk.ClusterEvent) []fwk.ClusterEvent {
 type NodeInfo struct {
 	// Overall node information.
 	node *v1.Node
+	// terms is non-nil for a potential Node represented by a NodeClaim. Existing
+	// Nodes derive their single term directly from node and the aggregate fields.
+	terms []fwk.Term
 
 	// Pods running on the node.
 	Pods []fwk.PodInfo
@@ -258,6 +262,34 @@ func (n *NodeInfo) GetGeneration() int64 {
 	return n.Generation
 }
 
+// Terms returns the Node's fixed term or the alternatives represented by a
+// NodeClaim. The Node path wraps labels without copying.
+func (n *NodeInfo) Terms() []fwk.Term {
+	if n == nil {
+		return nil
+	}
+	if n.terms != nil {
+		return n.terms
+	}
+	if n.node == nil {
+		return nil
+	}
+	return []fwk.Term{{
+		Labels:      nodeaffinity.FromLabels(n.node.Labels),
+		Taints:      n.node.Spec.Taints,
+		Requested:   n.Requested,
+		Allocatable: []fwk.Resource{n.Allocatable},
+	}}
+}
+
+// WithTerms returns a snapshot with an independent term slice. It is primarily
+// used for NodeClaims; existing-Node filters return their input unchanged.
+func (n *NodeInfo) WithTerms(terms []fwk.Term) fwk.NodeInfo {
+	clone := n.SnapshotConcrete()
+	clone.terms = cloneTerms(terms)
+	return clone
+}
+
 // GetNodeDeclaredFeatures returns the declared feature set of the node
 func (n *NodeInfo) GetNodeDeclaredFeatures() ndf.FeatureSet {
 	return n.DeclaredFeatures
@@ -306,6 +338,7 @@ func (n *NodeInfo) Snapshot() fwk.NodeInfo {
 func (n *NodeInfo) SnapshotConcrete() *NodeInfo {
 	clone := &NodeInfo{
 		node:                          n.node,
+		terms:                         cloneTerms(n.terms),
 		Requested:                     n.Requested.Clone(),
 		NonZeroRequested:              n.NonZeroRequested.Clone(),
 		Allocatable:                   n.Allocatable.Clone(),
@@ -349,6 +382,19 @@ func (n *NodeInfo) SnapshotConcrete() *NodeInfo {
 		clone.NodeAllocatableDRAClaimStates[key] = value.Snapshot()
 	}
 	return clone
+}
+
+func cloneTerms(terms []fwk.Term) []fwk.Term {
+	if terms == nil {
+		return nil
+	}
+	cloned := make([]fwk.Term, len(terms))
+	for i := range terms {
+		cloned[i] = terms[i]
+		cloned[i].Taints = append([]v1.Taint(nil), terms[i].Taints...)
+		cloned[i].Allocatable = append([]fwk.Resource(nil), terms[i].Allocatable...)
+	}
+	return cloned
 }
 
 // String returns representation of human readable format of this NodeInfo.
@@ -1131,6 +1177,14 @@ func NewNodeInfo(pods ...*v1.Pod) *NodeInfo {
 	for _, pod := range pods {
 		ni.AddPod(pod)
 	}
+	return ni
+}
+
+// NewNodeClaimInfo returns NodeInfo for a mutable NodeClaim. Node() is nil and
+// Filter plugins evaluate and narrow Terms instead.
+func NewNodeClaimInfo(terms []fwk.Term, pods ...*v1.Pod) *NodeInfo {
+	ni := NewNodeInfo(pods...)
+	ni.terms = cloneTerms(terms)
 	return ni
 }
 

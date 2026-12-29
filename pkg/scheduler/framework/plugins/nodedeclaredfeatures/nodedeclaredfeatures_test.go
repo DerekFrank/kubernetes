@@ -264,7 +264,7 @@ func TestFilter(t *testing.T) {
 				cycleState.Write(preFilterStateKey, &preFilterState{reqs: newFS(tc.preFilterReqs...)})
 			}
 
-			status := plugin.Filter(ctx, cycleState, tc.pod, nodeInfo)
+			_, status := plugin.Filter(ctx, cycleState, tc.pod, nodeInfo)
 			if !status.IsSuccess() {
 				if tc.expectedStatus.Code() != status.Code() {
 					t.Errorf("unexpected status code: want %d, got %d", tc.expectedStatus.Code(), status.Code())

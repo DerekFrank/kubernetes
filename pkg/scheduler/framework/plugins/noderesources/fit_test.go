@@ -69,6 +69,36 @@ var clusterEventCmpOpts = []cmp.Option{
 	cmpopts.EquateComparable(fwk.ClusterEvent{}),
 }
 
+func TestFilterNodeClaimNarrowsAllocatableAndAccumulatesRequests(t *testing.T) {
+	plugin := &Fit{}
+	state := framework.NewCycleState()
+	pod := st.MakePod().Req(map[v1.ResourceName]string{v1.ResourceCPU: "4"}).Obj()
+	if _, status := plugin.PreFilter(t.Context(), state, pod, nil); !status.IsSuccess() {
+		t.Fatalf("PreFilter returned %v", status)
+	}
+	claim := framework.NewNodeClaimInfo([]fwk.Term{{
+		Requested: framework.NewResource(v1.ResourceList{}),
+		Allocatable: []fwk.Resource{
+			framework.NewResource(v1.ResourceList{v1.ResourceCPU: resource.MustParse("2"), v1.ResourcePods: resource.MustParse("110")}),
+			framework.NewResource(v1.ResourceList{v1.ResourceCPU: resource.MustParse("8"), v1.ResourcePods: resource.MustParse("110")}),
+		},
+	}})
+
+	got, status := plugin.Filter(t.Context(), state, pod, claim)
+	if !status.IsSuccess() {
+		t.Fatalf("Filter returned %v", status)
+	}
+	if len(got.Terms()) != 1 || len(got.Terms()[0].Allocatable) != 1 {
+		t.Fatalf("got terms/allocatable %d/%d, want 1/1", len(got.Terms()), len(got.Terms()[0].Allocatable))
+	}
+	if cpu := got.Terms()[0].Allocatable[0].GetMilliCPU(); cpu != 8000 {
+		t.Fatalf("surviving allocatable CPU = %dm, want 8000m", cpu)
+	}
+	if cpu := got.Terms()[0].Requested.GetMilliCPU(); cpu != 4000 {
+		t.Fatalf("accumulated requested CPU = %dm, want 4000m", cpu)
+	}
+}
+
 func makeResources(milliCPU, memory, pods, extendedA, storage, hugePageA int64) v1.ResourceList {
 	return v1.ResourceList{
 		v1.ResourceCPU:              *resource.NewMilliQuantity(milliCPU, resource.DecimalSI),
@@ -729,7 +759,7 @@ func testEnoughRequests(tCtx ktesting.TContext) {
 				tCtx.Errorf("prefilter failed with status: %v", preFilterStatus)
 			}
 
-			gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, test.nodeInfo)
+			_, gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, test.nodeInfo)
 			if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 				tCtx.Errorf("status does not match (-want,+got):\n%s", diff)
 			}
@@ -753,7 +783,7 @@ func testPreFilterDisabled(tCtx ktesting.TContext) {
 	p, err := NewFit(tCtx, &config.NodeResourcesFitArgs{ScoringStrategy: defaultScoringStrategy}, nil, plfeature.Features{})
 	tCtx.ExpectNoError(err, "create fit plugin")
 	cycleState := framework.NewCycleState()
-	gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, pod, nodeInfo)
+	_, gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, pod, nodeInfo)
 	wantStatus := fwk.AsStatus(fwk.ErrNotFound)
 	if diff := cmp.Diff(wantStatus, gotStatus); diff != "" {
 		tCtx.Errorf("status does not match (-want,+got):\n%s", diff)
@@ -807,7 +837,7 @@ func testNotEnoughRequests(tCtx ktesting.TContext) {
 				tCtx.Errorf("prefilter failed with status: %v", preFilterStatus)
 			}
 
-			gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, test.nodeInfo)
+			_, gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, test.nodeInfo)
 			if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 				tCtx.Errorf("status does not match (-want,+got):\n%s", diff)
 			}
@@ -864,7 +894,7 @@ func testStorageRequests(tCtx ktesting.TContext) {
 				tCtx.Errorf("prefilter failed with status: %v", preFilterStatus)
 			}
 
-			gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, test.nodeInfo)
+			_, gotStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, test.nodeInfo)
 			if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 				tCtx.Errorf("status does not match (-want,+got):\n%s", diff)
 			}
@@ -959,7 +989,7 @@ func testRestartableInitContainers(tCtx ktesting.TContext) {
 				return
 			}
 
-			filterStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, nodeInfo)
+			_, filterStatus := p.(fwk.FilterPlugin).Filter(tCtx, cycleState, test.pod, nodeInfo)
 			if diff := cmp.Diff(test.wantFilterStatus, filterStatus); diff != "" {
 				tCtx.Error("filter status does not match (-expected +actual):\n", diff)
 			}

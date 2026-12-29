@@ -218,7 +218,7 @@ func (b *OpportunisticBatch) batchStateCompatible(ctx context.Context, pod *v1.P
 		return false
 	}
 
-	status := b.handle.RunFilterPlugins(ctx, state, pod, lastChosenNode)
+	_, status := b.handle.RunFilterPlugins(ctx, state, pod, lastChosenNode)
 	if !status.IsRejected() {
 		b.logUnusableState(logger, cycleCount, metrics.BatchFlushNodeNotFull)
 		return false

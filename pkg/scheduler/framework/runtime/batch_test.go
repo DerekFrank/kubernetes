@@ -123,15 +123,15 @@ func nonBlockingPodID(suffix string) string {
 
 // Test plugin assumes that each node can hold only one pod whose id begins with blockingPrefix. This allows
 // us to construct pods that block future selves or not.
-func (pl *BatchTestPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *BatchTestPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	podID := pod.GetUID()
 	for _, nodePod := range nodeInfo.GetPods() {
 		npid := nodePod.GetPod().GetUID()
 		if podID[0] == blockingPodPrefix && npid[0] == blockingPodPrefix {
-			return fwk.NewStatus(fwk.Unschedulable, "unsched")
+			return nodeInfo, fwk.NewStatus(fwk.Unschedulable, "unsched")
 		}
 	}
-	return nil
+	return nodeInfo, nil
 }
 
 func newBatchTestPlugin(_ context.Context, injArgs runtime.Object, f fwk.Handle) (fwk.Plugin, error) {

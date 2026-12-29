@@ -34,6 +34,7 @@ type NodePorts struct{}
 
 var _ fwk.PreFilterPlugin = &NodePorts{}
 var _ fwk.FilterPlugin = &NodePorts{}
+var _ fwk.NodeClaimFilterPlugin = &NodePorts{}
 var _ fwk.EnqueueExtensions = &NodePorts{}
 var _ fwk.SignPlugin = &NodePorts{}
 
@@ -61,6 +62,8 @@ func (s preFilterState) Clone() fwk.StateData {
 func (pl *NodePorts) Name() string {
 	return Name
 }
+
+func (*NodePorts) SupportsNodeClaims() {}
 
 // NodePort feasibility and scheduling is based on the host ports for the containers.
 func (pl *NodePorts) SignPod(ctx context.Context, pod *v1.Pod) ([]fwk.SignFragment, *fwk.Status) {
@@ -147,7 +150,11 @@ func (pl *NodePorts) isSchedulableAfterAssignedPodDeleted(logger klog.Logger, po
 }
 
 // Filter invoked at the filter extension point.
-func (pl *NodePorts) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *NodePorts) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, pl.filter(ctx, cycleState, pod, nodeInfo)
+}
+
+func (pl *NodePorts) filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
 	wantPorts, err := getPreFilterState(cycleState)
 	if err != nil {
 		return fwk.AsStatus(err)

@@ -40,8 +40,8 @@ func (pl *FalseFilterPlugin) Name() string {
 }
 
 // Filter invoked at the filter extension point.
-func (pl *FalseFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
-	return fwk.NewStatus(fwk.Unschedulable, ErrReasonFake)
+func (pl *FalseFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, fwk.NewStatus(fwk.Unschedulable, ErrReasonFake)
 }
 
 // NewFalseFilterPlugin initializes a FalseFilterPlugin and returns it.
@@ -58,8 +58,8 @@ func (pl *TrueFilterPlugin) Name() string {
 }
 
 // Filter invoked at the filter extension point.
-func (pl *TrueFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
-	return nil
+func (pl *TrueFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, nil
 }
 
 // NewTrueFilterPlugin initializes a TrueFilterPlugin and returns it.
@@ -90,14 +90,14 @@ func (pl *FakeFilterPlugin) Name() string {
 }
 
 // Filter invoked at the filter extension point.
-func (pl *FakeFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *FakeFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	atomic.AddInt32(&pl.NumFilterCalled, 1)
 
 	if returnCode, ok := pl.FailedNodeReturnCodeMap[nodeInfo.Node().Name]; ok {
-		return fwk.NewStatus(returnCode, fmt.Sprintf("injecting failure for pod %v", pod.Name))
+		return nodeInfo, fwk.NewStatus(returnCode, fmt.Sprintf("injecting failure for pod %v", pod.Name))
 	}
 
-	return nil
+	return nodeInfo, nil
 }
 
 // NewFakeFilterPlugin initializes a fakeFilterPlugin and returns it.
@@ -119,15 +119,15 @@ func (pl *MatchFilterPlugin) Name() string {
 }
 
 // Filter invoked at the filter extension point.
-func (pl *MatchFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *MatchFilterPlugin) Filter(_ context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	node := nodeInfo.Node()
 	if node == nil {
-		return fwk.NewStatus(fwk.Error, "node not found")
+		return nil, fwk.NewStatus(fwk.Error, "node not found")
 	}
 	if pod.Name == node.Name {
-		return nil
+		return nodeInfo, nil
 	}
-	return fwk.NewStatus(fwk.Unschedulable, ErrReasonFake)
+	return nodeInfo, fwk.NewStatus(fwk.Unschedulable, ErrReasonFake)
 }
 
 // NewMatchFilterPlugin initializes a MatchFilterPlugin and returns it.

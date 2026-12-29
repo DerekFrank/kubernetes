@@ -108,7 +108,11 @@ func (pl *NodeDeclaredFeatures) PreFilterExtensions() fwk.PreFilterExtensions {
 }
 
 // Filter checks if the node has the required features.
-func (pl *NodeDeclaredFeatures) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *NodeDeclaredFeatures) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, pl.filter(ctx, cycleState, pod, nodeInfo)
+}
+
+func (pl *NodeDeclaredFeatures) filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
 	if !pl.enabled {
 		return nil
 	}

@@ -43,6 +43,7 @@ import (
 
 var _ fwk.PreFilterPlugin = &Fit{}
 var _ fwk.FilterPlugin = &Fit{}
+var _ fwk.NodeClaimFilterPlugin = &Fit{}
 var _ fwk.EnqueueExtensions = &Fit{}
 var _ fwk.PreScorePlugin = &Fit{}
 var _ fwk.ScorePlugin = &Fit{}
@@ -169,6 +170,8 @@ func getPreScoreState(cycleState fwk.CycleState) (*preScoreState, error) {
 func (f *Fit) Name() string {
 	return Name
 }
+
+func (*Fit) SupportsNodeClaims() {}
 
 // Filtering and scoring based on the container resources and overheads.
 func (pl *Fit) SignPod(ctx context.Context, pod *v1.Pod) ([]fwk.SignFragment, *fwk.Status) {
@@ -590,7 +593,79 @@ func isFit(pod *v1.Pod, node *v1.Node, draManager fwk.SharedDRAManager, opts Res
 // Filter invoked at the filter extension point.
 // Checks if a node has sufficient resources, such as cpu, memory, gpu, opaque int resources etc to run a pod.
 // It returns a list of insufficient resources, if empty, then the node has all the resources requested by the pod.
-func (f *Fit) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (f *Fit) Filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	if nodeInfo.Node() == nil {
+		return f.filterNodeClaim(cycleState, nodeInfo)
+	}
+	return nodeInfo, f.filter(ctx, cycleState, pod, nodeInfo)
+}
+
+func (f *Fit) filterNodeClaim(cycleState fwk.CycleState, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	podRequest, err := getPreFilterState(cycleState)
+	if err != nil {
+		return nil, fwk.AsStatus(err)
+	}
+	opts := ResourceRequestsOptions{EnablePodLevelResources: f.enablePodLevelResources}
+	terms := make([]fwk.Term, 0, len(nodeInfo.Terms()))
+	for _, term := range nodeInfo.Terms() {
+		allocatable := make([]fwk.Resource, 0, len(term.Allocatable))
+		for _, alloc := range term.Allocatable {
+			candidate := framework.NewNodeInfo()
+			candidate.Pods = append([]fwk.PodInfo(nil), nodeInfo.GetPods()...)
+			candidate.Requested = copyResource(term.Requested)
+			candidate.Allocatable = copyResource(alloc)
+			if len(fitsRequest(podRequest, candidate, f.ignoredResources, f.ignoredResourceGroups, nil, opts)) == 0 {
+				allocatable = append(allocatable, alloc)
+			}
+		}
+		if len(allocatable) == 0 {
+			continue
+		}
+		updated := term
+		updated.Allocatable = allocatable
+		updated.Requested = addResource(term.Requested, &podRequest.Resource)
+		terms = append(terms, updated)
+	}
+	if len(terms) == 0 {
+		return nil, fwk.NewStatus(fwk.Unschedulable, "no NodeClaim term has sufficient resources")
+	}
+	return nodeInfo.WithTerms(terms), nil
+}
+
+func copyResource(resource fwk.Resource) *framework.Resource {
+	if resource == nil {
+		return &framework.Resource{}
+	}
+	result := &framework.Resource{
+		MilliCPU:         resource.GetMilliCPU(),
+		Memory:           resource.GetMemory(),
+		EphemeralStorage: resource.GetEphemeralStorage(),
+		AllowedPodNumber: resource.GetAllowedPodNumber(),
+	}
+	if len(resource.GetScalarResources()) != 0 {
+		result.ScalarResources = make(map[v1.ResourceName]int64, len(resource.GetScalarResources()))
+		for name, value := range resource.GetScalarResources() {
+			result.ScalarResources[name] = value
+		}
+	}
+	return result
+}
+
+func addResource(left, right fwk.Resource) fwk.Resource {
+	result := copyResource(left)
+	if right == nil {
+		return result
+	}
+	result.MilliCPU += right.GetMilliCPU()
+	result.Memory += right.GetMemory()
+	result.EphemeralStorage += right.GetEphemeralStorage()
+	for name, value := range right.GetScalarResources() {
+		result.AddScalar(name, value)
+	}
+	return result
+}
+
+func (f *Fit) filter(ctx context.Context, cycleState fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
 	s, err := getPreFilterState(cycleState)
 	if err != nil {
 		return fwk.AsStatus(err)

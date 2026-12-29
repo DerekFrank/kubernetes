@@ -39,11 +39,13 @@ import (
 type NodeAffinity struct {
 	handle              fwk.Handle
 	addedNodeSelector   *nodeaffinity.NodeSelector
+	addedRequiredTerms  []v1.NodeSelectorTerm
 	addedPrefSchedTerms *nodeaffinity.PreferredSchedulingTerms
 }
 
 var _ fwk.PreFilterPlugin = &NodeAffinity{}
 var _ fwk.FilterPlugin = &NodeAffinity{}
+var _ fwk.NodeClaimFilterPlugin = &NodeAffinity{}
 var _ fwk.PreScorePlugin = &NodeAffinity{}
 var _ fwk.ScorePlugin = &NodeAffinity{}
 var _ fwk.EnqueueExtensions = &NodeAffinity{}
@@ -73,6 +75,8 @@ const (
 func (pl *NodeAffinity) Name() string {
 	return Name
 }
+
+func (*NodeAffinity) SupportsNodeClaims() {}
 
 // Node affinity filtering and scoring depend on NodeAffinity and NodeSelectors.
 func (pl *NodeAffinity) SignPod(ctx context.Context, pod *v1.Pod) ([]fwk.SignFragment, *fwk.Status) {
@@ -204,7 +208,72 @@ func (pl *NodeAffinity) PreFilterExtensions() fwk.PreFilterExtensions {
 
 // Filter checks if the Node matches the Pod .spec.affinity.nodeAffinity and
 // the plugin's added affinity.
-func (pl *NodeAffinity) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *NodeAffinity) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	if nodeInfo.Node() == nil {
+		return pl.filterNodeClaim(pod, nodeInfo)
+	}
+	return nodeInfo, pl.filter(ctx, state, pod, nodeInfo)
+}
+
+func (pl *NodeAffinity) filterNodeClaim(pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	podAlternatives, ok := nodeClaimRequirements(pod.Spec.NodeSelector, requiredNodeSelectorTerms(pod))
+	if !ok {
+		return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, ErrReasonPod)
+	}
+	addedAlternatives, ok := nodeClaimRequirements(nil, pl.addedRequiredTerms)
+	if !ok {
+		return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, errReasonEnforced)
+	}
+
+	var narrowed []fwk.Term
+	for _, term := range nodeInfo.Terms() {
+		for _, podReqs := range podAlternatives {
+			for _, addedReqs := range addedAlternatives {
+				reqs := podReqs.Intersection(addedReqs)
+				if reqs.Empty() || !term.Labels.Intersects(reqs) {
+					continue
+				}
+				updated := term
+				updated.Labels = term.Labels.Intersection(reqs)
+				narrowed = append(narrowed, updated)
+			}
+		}
+	}
+	if len(narrowed) == 0 {
+		return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, ErrReasonPod)
+	}
+	return nodeInfo.WithTerms(narrowed), nil
+}
+
+func requiredNodeSelectorTerms(pod *v1.Pod) []v1.NodeSelectorTerm {
+	if pod.Spec.Affinity == nil || pod.Spec.Affinity.NodeAffinity == nil || pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+		return nil
+	}
+	return pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+}
+
+func nodeClaimRequirements(selector map[string]string, terms []v1.NodeSelectorTerm) ([]nodeaffinity.Requirements, bool) {
+	base := make([]v1.NodeSelectorRequirement, 0, len(selector))
+	for key, value := range selector {
+		base = append(base, v1.NodeSelectorRequirement{Key: key, Operator: v1.NodeSelectorOpIn, Values: []string{value}})
+	}
+	if len(terms) == 0 {
+		return []nodeaffinity.Requirements{nodeaffinity.FromNodeSelectorRequirements(base...)}, true
+	}
+	result := make([]nodeaffinity.Requirements, 0, len(terms))
+	for _, term := range terms {
+		// A potential Node has no metadata.name yet. MatchFields therefore cannot
+		// be satisfied during provisioning.
+		if len(term.MatchFields) != 0 {
+			continue
+		}
+		reqs := append(append([]v1.NodeSelectorRequirement(nil), base...), term.MatchExpressions...)
+		result = append(result, nodeaffinity.FromNodeSelectorRequirements(reqs...))
+	}
+	return result, len(result) != 0
+}
+
+func (pl *NodeAffinity) filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
 	node := nodeInfo.Node()
 
 	if pl.addedNodeSelector != nil && !pl.addedNodeSelector.Match(node) {
@@ -306,6 +375,7 @@ func New(_ context.Context, plArgs runtime.Object, h fwk.Handle, fts feature.Fea
 	}
 	if args.AddedAffinity != nil {
 		if ns := args.AddedAffinity.RequiredDuringSchedulingIgnoredDuringExecution; ns != nil {
+			pl.addedRequiredTerms = append([]v1.NodeSelectorTerm(nil), ns.NodeSelectorTerms...)
 			pl.addedNodeSelector, err = nodeaffinity.NewNodeSelector(ns)
 			if err != nil {
 				return nil, fmt.Errorf("parsing addedAffinity.requiredDuringSchedulingIgnoredDuringExecution: %w", err)

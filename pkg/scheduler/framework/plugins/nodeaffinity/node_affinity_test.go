@@ -26,6 +26,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
+	componentnodeaffinity "k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/klog/v2/ktesting"
 	fwk "k8s.io/kube-scheduler/framework"
 	"k8s.io/kubernetes/pkg/scheduler/apis/config"
@@ -925,11 +926,35 @@ func TestNodeAffinity(t *testing.T) {
 					t.Errorf("unexpected PreFilterResult (-want,+got):\n%s", diff)
 				}
 			}
-			gotStatus = p.(fwk.FilterPlugin).Filter(ctx, state, test.pod, nodeInfo)
+			_, gotStatus = p.(fwk.FilterPlugin).Filter(ctx, state, test.pod, nodeInfo)
 			if diff := cmp.Diff(test.wantStatus, gotStatus); diff != "" {
 				t.Errorf("unexpected Filter Status (-want,+got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestFilterNodeClaimNarrowsLabelTerms(t *testing.T) {
+	plugin := &NodeAffinity{}
+	claim := framework.NewNodeClaimInfo([]fwk.Term{
+		{Labels: componentnodeaffinity.FromNodeSelectorRequirements(v1.NodeSelectorRequirement{Key: "kubernetes.io/arch", Operator: v1.NodeSelectorOpIn, Values: []string{"amd64"}})},
+		{Labels: componentnodeaffinity.FromNodeSelectorRequirements(v1.NodeSelectorRequirement{Key: "kubernetes.io/arch", Operator: v1.NodeSelectorOpIn, Values: []string{"arm64"}})},
+	})
+	pod := st.MakePod().NodeSelector(map[string]string{"kubernetes.io/arch": "arm64"}).Obj()
+
+	got, status := plugin.Filter(context.Background(), framework.NewCycleState(), pod, claim)
+	if !status.IsSuccess() {
+		t.Fatalf("Filter returned %v", status)
+	}
+	if len(got.Terms()) != 1 {
+		t.Fatalf("got %d terms, want 1", len(got.Terms()))
+	}
+	want := componentnodeaffinity.FromLabels(map[string]string{"kubernetes.io/arch": "arm64"})
+	if !got.Terms()[0].Labels.Intersects(want) {
+		t.Fatalf("narrowed term does not allow arm64: %#v", got.Terms()[0].Labels.NodeSelectorRequirements())
+	}
+	if len(claim.Terms()) != 2 {
+		t.Fatalf("Filter mutated the input NodeClaim: got %d terms, want 2", len(claim.Terms()))
 	}
 }
 

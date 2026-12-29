@@ -54,17 +54,17 @@ func (pl *fooPlugin) Name() string {
 	return "foo"
 }
 
-func (pl *fooPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *fooPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	logger := klog.FromContext(ctx)
 	taints := nodeInfo.Node().Spec.Taints
 	if len(taints) == 0 {
-		return nil
+		return nodeInfo, nil
 	}
 
 	if corev1.TolerationsTolerateTaint(logger, pod.Spec.Tolerations, &nodeInfo.Node().Spec.Taints[0], utilfeature.DefaultFeatureGate.Enabled(features.TaintTolerationComparisonOperators)) {
-		return nil
+		return nodeInfo, nil
 	}
-	return fwk.NewStatus(fwk.Unschedulable)
+	return nodeInfo, fwk.NewStatus(fwk.Unschedulable)
 }
 
 func (pl *fooPlugin) EventsToRegister(_ context.Context) ([]fwk.ClusterEventWithHint, error) {

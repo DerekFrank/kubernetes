@@ -30,9 +30,17 @@ type instrumentedFilterPlugin struct {
 	metric compbasemetrics.CounterMetric
 }
 
+type instrumentedNodeClaimFilterPlugin struct {
+	*instrumentedFilterPlugin
+}
+
+func (*instrumentedNodeClaimFilterPlugin) SupportsNodeClaims() {}
+
+var _ fwk.NodeClaimFilterPlugin = &instrumentedNodeClaimFilterPlugin{}
+
 var _ fwk.FilterPlugin = &instrumentedFilterPlugin{}
 
-func (p *instrumentedFilterPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (p *instrumentedFilterPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	p.metric.Inc()
 	return p.FilterPlugin.Filter(ctx, state, pod, nodeInfo)
 }

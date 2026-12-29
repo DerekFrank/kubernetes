@@ -278,7 +278,7 @@ func TestSingleZone(t *testing.T) {
 			if diff := cmp.Diff(preFilterStatus, test.wantPreFilterStatus); diff != "" {
 				t.Errorf("PreFilter: status does not match (-want,+got):\n%s", diff)
 			}
-			filterStatus := p.Filter(ctx, state, test.Pod, node)
+			_, filterStatus := p.Filter(ctx, state, test.Pod, node)
 			if diff := cmp.Diff(filterStatus, test.wantFilterStatus); diff != "" {
 				t.Errorf("Filter: status does not match (-want,+got):\n%s", diff)
 			}
@@ -410,7 +410,7 @@ func TestMultiZone(t *testing.T) {
 			if diff := cmp.Diff(preFilterStatus, test.wantPreFilterStatus); diff != "" {
 				t.Errorf("PreFilter: status does not match (-want,+got):\n%s", diff)
 			}
-			filterStatus := p.Filter(ctx, state, test.Pod, node)
+			_, filterStatus := p.Filter(ctx, state, test.Pod, node)
 			if diff := cmp.Diff(filterStatus, test.wantFilterStatus); diff != "" {
 				t.Errorf("Filter: status does not match (-want,+got):\n%s", diff)
 			}
@@ -535,7 +535,7 @@ func TestWithBinding(t *testing.T) {
 			if diff := cmp.Diff(preFilterStatus, test.wantPreFilterStatus); diff != "" {
 				t.Errorf("PreFilter: status does not match (-want,+got):\n%s", diff)
 			}
-			filterStatus := p.Filter(ctx, state, test.Pod, node)
+			_, filterStatus := p.Filter(ctx, state, test.Pod, node)
 			if diff := cmp.Diff(filterStatus, test.wantFilterStatus); diff != "" {
 				t.Errorf("Filter: status does not match (-want,+got):\n%s", diff)
 			}
@@ -827,7 +827,7 @@ func BenchmarkVolumeZone(b *testing.B) {
 					_, _ = p.PreFilter(ctx, state, tt.Pod, nil)
 				}
 				for _, node := range nodeInfos {
-					_ = p.Filter(ctx, state, tt.Pod, node)
+					_, _ = p.Filter(ctx, state, tt.Pod, node)
 				}
 			}
 		})

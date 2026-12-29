@@ -26,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	ndf "k8s.io/component-helpers/nodedeclaredfeatures"
+	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/klog/v2"
 )
 
@@ -248,8 +249,26 @@ func (ce ClusterEvent) Label() string {
 	return fmt.Sprintf("%v%v", ce.Resource, ce.ActionType)
 }
 
-// NodeInfo is node level aggregated information.
+// Term is one kind of Node represented by a NodeInfo. Existing Nodes have one
+// complete term. A mutable NodeClaim has one term for each alternative in its
+// spec, narrowed by Pods already nominated to it.
+type Term struct {
+	Labels      nodeaffinity.Requirements
+	Taints      []v1.Taint
+	Requested   Resource
+	Allocatable []Resource
+}
+
+// NodeInfo is node level aggregated information. During provisioning it may
+// describe a NodeClaim whose Node() is nil and whose Terms contain potential
+// Nodes.
 type NodeInfo interface {
+	// Terms returns one term for an existing Node or the current alternatives
+	// for a NodeClaim.
+	Terms() []Term
+	// WithTerms returns an independent NodeInfo with terms replaced. Filter
+	// plugins use it to narrow a NodeClaim without mutating their input.
+	WithTerms([]Term) NodeInfo
 	// Node returns overall information about this node.
 	Node() *v1.Node
 	// GetPods returns Pods running on the node.

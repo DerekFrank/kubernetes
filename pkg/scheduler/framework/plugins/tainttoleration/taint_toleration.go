@@ -38,6 +38,7 @@ type TaintToleration struct {
 }
 
 var _ fwk.FilterPlugin = &TaintToleration{}
+var _ fwk.NodeClaimFilterPlugin = &TaintToleration{}
 var _ fwk.PreScorePlugin = &TaintToleration{}
 var _ fwk.ScorePlugin = &TaintToleration{}
 var _ fwk.EnqueueExtensions = &TaintToleration{}
@@ -56,6 +57,8 @@ const (
 func (pl *TaintToleration) Name() string {
 	return Name
 }
+
+func (*TaintToleration) SupportsNodeClaims() {}
 
 // Feasibility and scoring based on the pod's tolerations.
 func (pl *TaintToleration) SignPod(ctx context.Context, pod *v1.Pod) ([]fwk.SignFragment, *fwk.Status) {
@@ -99,7 +102,26 @@ func (pl *TaintToleration) isSchedulableAfterNodeChange(logger klog.Logger, pod 
 }
 
 // Filter invoked at the filter extension point.
-func (pl *TaintToleration) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *TaintToleration) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	if nodeInfo.Node() == nil {
+		logger := klog.FromContext(ctx)
+		terms := make([]fwk.Term, 0, len(nodeInfo.Terms()))
+		for _, term := range nodeInfo.Terms() {
+			_, untolerated := v1helper.FindMatchingUntoleratedTaint(logger, term.Taints, pod.Spec.Tolerations,
+				helper.DoNotScheduleTaintsFilterFunc(), pl.enableTaintTolerationComparisonOperators)
+			if !untolerated {
+				terms = append(terms, term)
+			}
+		}
+		if len(terms) == 0 {
+			return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "node(s) had untolerated taint(s)")
+		}
+		return nodeInfo.WithTerms(terms), nil
+	}
+	return nodeInfo, pl.filter(ctx, state, pod, nodeInfo)
+}
+
+func (pl *TaintToleration) filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
 	logger := klog.FromContext(ctx)
 	node := nodeInfo.Node()
 

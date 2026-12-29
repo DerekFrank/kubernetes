@@ -78,11 +78,11 @@ var _ framework.PodGroupPostFilterPlugin = &fakePodGroupPlugin{}
 
 func (mp *fakePodGroupPlugin) Name() string { return "FakePodGroupPlugin" }
 
-func (mp *fakePodGroupPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (mp *fakePodGroupPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
 	if status, ok := mp.filterStatus[pod.Name]; ok {
-		return status
+		return nodeInfo, status
 	}
-	return fwk.NewStatus(fwk.Unschedulable, "default fake filter failure")
+	return nodeInfo, fwk.NewStatus(fwk.Unschedulable, "default fake filter failure")
 }
 
 func (mp *fakePodGroupPlugin) PostFilter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, filteredNodeStatusMap fwk.NodeToStatusReader) (*fwk.PostFilterResult, *fwk.Status) {
@@ -2081,8 +2081,8 @@ var _ fwk.PlacementScorePlugin = &fakePlacementPlugin{}
 
 func (mp *fakePlacementPlugin) Name() string { return mp.name }
 
-func (mp *fakePlacementPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
-	return mp.filterStatus[nodeInfo.Node().Name]
+func (mp *fakePlacementPlugin) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, mp.filterStatus[nodeInfo.Node().Name]
 }
 
 func (mp *fakePlacementPlugin) PlacementScoreExtensions() fwk.PlacementScoreExtensions {

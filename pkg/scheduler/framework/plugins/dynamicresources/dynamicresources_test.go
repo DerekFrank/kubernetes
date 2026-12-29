@@ -3560,7 +3560,7 @@ func testPlugin(tCtx ktesting.TContext) {
 							ctx = c
 							cancel(errors.New("test canceling Filter"))
 						}
-						status = testCtx.p.Filter(ctx, testCtx.state, tc.pod, nodeInfo)
+						_, status = testCtx.p.Filter(ctx, testCtx.state, tc.pod, nodeInfo)
 						nodeName := nodeInfo.Node().Name
 						testCtx.verify(tCtx, tc.want.filter.forNode(nodeName), initialObjects, tc.pod, nil, status)
 					})

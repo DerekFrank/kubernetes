@@ -64,7 +64,11 @@ func (pl *NodeName) SignPod(ctx context.Context, pod *v1.Pod) ([]fwk.SignFragmen
 }
 
 // Filter invoked at the filter extension point.
-func (pl *NodeName) Filter(ctx context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
+func (pl *NodeName) Filter(ctx context.Context, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (fwk.NodeInfo, *fwk.Status) {
+	return nodeInfo, pl.filter(ctx, state, pod, nodeInfo)
+}
+
+func (pl *NodeName) filter(ctx context.Context, _ fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) *fwk.Status {
 
 	if !Fits(pod, nodeInfo) {
 		return fwk.NewStatus(fwk.UnschedulableAndUnresolvable, ErrReason)

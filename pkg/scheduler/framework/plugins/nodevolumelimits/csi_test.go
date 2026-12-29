@@ -667,7 +667,7 @@ func TestCSILimits(t *testing.T) {
 				t.Errorf("PreFilter status does not match (-want, +got):\n%s", diff)
 			}
 			if gotPreFilterStatus.Code() != fwk.Skip {
-				gotStatus := p.Filter(ctx, nil, test.newPod, node)
+				_, gotStatus := p.Filter(ctx, nil, test.newPod, node)
 				if diff := cmp.Diff(test.wantStatus, gotStatus, statusCmpOpts...); diff != "" {
 					t.Errorf("Filter status does not match (-want, +got):\n%s", diff)
 				}
@@ -1400,7 +1400,7 @@ func TestVolumeLimitScalingGate(t *testing.T) {
 			if preStatus.Code() == fwk.Skip {
 				t.Fatalf("unexpected PreFilter Skip")
 			}
-			gotStatus := p.Filter(ctx, nil, newPod, node)
+			_, gotStatus := p.Filter(ctx, nil, newPod, node)
 
 			if diff := cmp.Diff(tt.wantStatus, gotStatus, statusCmpOpts...); diff != "" {
 				t.Errorf("Filter status does not match (-want, +got):\n%s", diff)
