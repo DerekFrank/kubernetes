@@ -19,6 +19,7 @@ package nodeaffinity
 import (
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	v1 "k8s.io/api/core/v1"
 )
 
@@ -59,5 +60,41 @@ func TestRequirementsAbsence(t *testing.T) {
 	exists := FromNodeSelectorRequirements(v1.NodeSelectorRequirement{Key: "capacity", Operator: v1.NodeSelectorOpExists})
 	if exists.Intersects(missing) {
 		t.Fatal("Exists must not match a missing label")
+	}
+}
+
+func TestIntersectionSerializationPreservesAllConstraints(t *testing.T) {
+	tests := []struct {
+		name  string
+		left  v1.NodeSelectorRequirement
+		right v1.NodeSelectorRequirement
+		want  []v1.NodeSelectorRequirement
+	}{
+		{
+			name:  "numeric bound and excluded value",
+			left:  v1.NodeSelectorRequirement{Key: "generation", Operator: v1.NodeSelectorOpGt, Values: []string{"5"}},
+			right: v1.NodeSelectorRequirement{Key: "generation", Operator: v1.NodeSelectorOpNotIn, Values: []string{"7"}},
+			want: []v1.NodeSelectorRequirement{
+				{Key: "generation", Operator: v1.NodeSelectorOpGt, Values: []string{"5"}},
+				{Key: "generation", Operator: v1.NodeSelectorOpNotIn, Values: []string{"7"}},
+			},
+		},
+		{
+			name:  "exists and excluded value",
+			left:  v1.NodeSelectorRequirement{Key: "capacity", Operator: v1.NodeSelectorOpExists},
+			right: v1.NodeSelectorRequirement{Key: "capacity", Operator: v1.NodeSelectorOpNotIn, Values: []string{"spot"}},
+			want: []v1.NodeSelectorRequirement{
+				{Key: "capacity", Operator: v1.NodeSelectorOpExists},
+				{Key: "capacity", Operator: v1.NodeSelectorOpNotIn, Values: []string{"spot"}},
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := FromNodeSelectorRequirements(test.left).Intersection(FromNodeSelectorRequirements(test.right)).NodeSelectorRequirements()
+			if diff := cmp.Diff(test.want, got); diff != "" {
+				t.Fatalf("unexpected serialized intersection (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

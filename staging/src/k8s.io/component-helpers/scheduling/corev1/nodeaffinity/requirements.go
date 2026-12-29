@@ -263,20 +263,28 @@ func (r Requirement) empty() bool {
 
 func (r Requirement) nodeSelectorRequirements() []v1.NodeSelectorRequirement {
 	if r.gte != nil || r.lte != nil {
-		result := make([]v1.NodeSelectorRequirement, 0, 2)
+		result := make([]v1.NodeSelectorRequirement, 0, 3)
 		if r.gte != nil {
 			result = append(result, v1.NodeSelectorRequirement{Key: r.key, Operator: v1.NodeSelectorOpGt, Values: []string{strconv.Itoa(*r.gte - 1)}})
 		}
 		if r.lte != nil {
 			result = append(result, v1.NodeSelectorRequirement{Key: r.key, Operator: v1.NodeSelectorOpLt, Values: []string{strconv.Itoa(*r.lte + 1)}})
 		}
+		if len(r.values) != 0 {
+			result = append(result, v1.NodeSelectorRequirement{Key: r.key, Operator: v1.NodeSelectorOpNotIn, Values: sets.List(r.values)})
+		}
 		return result
 	}
 	switch {
 	case r.complement && len(r.values) == 0:
 		return []v1.NodeSelectorRequirement{{Key: r.key, Operator: v1.NodeSelectorOpExists}}
-	case r.complement:
+	case r.complement && r.allowAbsent:
 		return []v1.NodeSelectorRequirement{{Key: r.key, Operator: v1.NodeSelectorOpNotIn, Values: sets.List(r.values)}}
+	case r.complement:
+		return []v1.NodeSelectorRequirement{
+			{Key: r.key, Operator: v1.NodeSelectorOpExists},
+			{Key: r.key, Operator: v1.NodeSelectorOpNotIn, Values: sets.List(r.values)},
+		}
 	case len(r.values) == 0:
 		return []v1.NodeSelectorRequirement{{Key: r.key, Operator: v1.NodeSelectorOpDoesNotExist}}
 	default:
